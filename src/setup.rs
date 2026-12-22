@@ -174,6 +174,8 @@ mod tests {
             assert_eq!(cfg.node.hostname, "node-a.example");
             assert_eq!(cfg.network.coordinator, "coord.example");
             assert_eq!(cfg.network.peers[0].host, "other.example");
+            assert_eq!(cfg.network.bootstrap[0].addr, "coord.example:7422");
+            assert_eq!(cfg.network.bootstrap[1].addr, "relay.example:7440");
         }
         assert!(!gpu.resources.cpu_seed);
         assert!(cpu.resources.cpu_seed);

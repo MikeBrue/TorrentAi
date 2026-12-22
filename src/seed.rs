@@ -143,6 +143,11 @@ impl SeedState {
             rtt_ms_ema: 1,
             uplink_mbps_ema: 1000,
             downlink_mbps_ema: 1000,
+            relay_route: if self.cfg.network.relay_enabled {
+                self.cfg.network.relay_addr.clone()
+            } else {
+                String::new()
+            },
         }
     }
 

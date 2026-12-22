@@ -1,6 +1,9 @@
 //! Single outbound-only blind relay.
 //! Nodes register by Ed25519 public key. The relay forwards bytes and cannot read Noise payloads.
+//! A separate Noise connection on the same port carries signed discovery announcements only.
 
+use crate::discovery::{self, LiveSet};
+use crate::identity::Identity;
 use anyhow::{bail, Result};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,17 +31,76 @@ struct RelayState {
 }
 
 pub async fn serve(bind: String, port: u16) -> Result<()> {
+    serve_meeting(bind, port, Identity::generate(), vec![], 30).await
+}
+
+/// Relay plus discovery live set. `exchange_peers` are other meeting points as host:port.
+pub async fn serve_meeting(
+    bind: String,
+    port: u16,
+    identity: Identity,
+    exchange_peers: Vec<String>,
+    exchange_secs: u64,
+) -> Result<()> {
+    serve_meeting_with_live(
+        bind,
+        port,
+        identity,
+        Arc::new(Mutex::new(LiveSet::default())),
+        exchange_peers,
+        exchange_secs,
+    )
+    .await
+}
+
+pub async fn serve_meeting_with_live(
+    bind: String,
+    port: u16,
+    identity: Identity,
+    live: Arc<Mutex<LiveSet>>,
+    exchange_peers: Vec<String>,
+    exchange_secs: u64,
+) -> Result<()> {
     let listener = TcpListener::bind((bind.as_str(), port)).await?;
     info!("blind relay on {bind}:{port}");
     let state = Arc::new(Mutex::new(RelayState::default()));
+    if !exchange_peers.is_empty() {
+        let id = identity.clone();
+        let live_ex = live.clone();
+        tokio::spawn(discovery::exchange_loop(
+            id,
+            live_ex,
+            exchange_peers,
+            exchange_secs,
+        ));
+    }
     loop {
         let (stream, addr) = listener.accept().await?;
         let state = state.clone();
+        let identity = identity.clone();
+        let live = live.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_client(stream, state).await {
+            if let Err(e) = handle_accepted(stream, state, identity, live).await {
                 warn!("relay client {addr}: {e:#}");
             }
         });
+    }
+}
+
+async fn handle_accepted(
+    stream: TcpStream,
+    state: Arc<Mutex<RelayState>>,
+    identity: Identity,
+    live: Arc<Mutex<LiveSet>>,
+) -> Result<()> {
+    stream.set_nodelay(true)?;
+    let mut peek = [0u8; 4];
+    let n = stream.peek(&mut peek).await?;
+    // Relay REGISTER is a 33-byte length-prefixed frame. Discovery uses a Noise handshake.
+    if n >= 4 && u32::from_be_bytes(peek) == 33 {
+        handle_client(stream, state).await
+    } else {
+        discovery::accept_discovery(stream, identity, live).await
     }
 }
 
