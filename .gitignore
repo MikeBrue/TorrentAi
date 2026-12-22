@@ -1,0 +1,9 @@
+/target/
+/dist/
+/artifacts/
+*.gguf
+*.gguf.partial
+.torrentai/
+/models/
+*.log
+.DS_Store

@@ -1,0 +1,16 @@
+TorrentAI
+Copyright 2026 Michael Brue
+
+This product includes software developed by Michael Brue.
+
+Third-party runtime
+-------------------
+TorrentAI can download and run llama.cpp build b13091 for request parsing.
+llama.cpp is licensed under the MIT License.
+Copyright (c) 2023-2026 The ggml authors.
+The MIT license text is in third_party/llama.cpp-LICENSE.txt.
+The llama.cpp binaries are not part of this source tree. They are fetched
+by `torrentai runtime install` and checked against a pinned SHA-256.
+
+GPU execution loads the NVIDIA CUDA driver from the machine when it is present.
+The CUDA driver is not bundled with TorrentAI.
