@@ -17,6 +17,15 @@ nodemon_port = 7421
 transport = "tcp-noise-tailscale"
 relay_enabled = false
 relay_addr = ""
+meeting_peers = []
+
+[[network.bootstrap]]
+kind = "coordinator"
+addr = "coord.example:7422"
+
+[[network.bootstrap]]
+kind = "relay"
+addr = "relay.example:7440"
 
 [[network.peers]]
 name = "other"
@@ -65,6 +74,7 @@ debt_restricted_ratio = 0.5
 debt_local_only_ratio = 0.25
 debt_grace_flops = 1000000000000.0
 directory_refresh_secs = 30
+announce_exchange_secs = 30
 noise_inside_quic = false
 chunk_memory_tier_gib = 4
 backpressure_queue_threshold = 32
