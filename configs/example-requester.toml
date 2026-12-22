@@ -1,0 +1,81 @@
+# Example requester. Replace the placeholder names and hosts before use.
+
+[node]
+name = "node-a"
+role = "requester"
+data_dir = "torrentai-data"
+hostname = "node-a.example"
+
+[network]
+bind = "0.0.0.0"
+data_port = 7420
+usage_port = 7421
+coordinator = "coord.example"
+coordinator_port = 7422
+nodemon = "coord.example"
+nodemon_port = 7421
+transport = "tcp-noise-tailscale"
+relay_enabled = false
+relay_addr = ""
+
+[[network.peers]]
+name = "other"
+host = "other.example"
+data_port = 7420
+usage_port = 7421
+trusted = false
+
+[resources]
+reserved_vram_mb = 0
+reserved_ram_mb = 4096
+load_seed_model = false
+cpu_seed = true
+gpu_name = "cpu"
+vram_mb = 0
+ram_mb = 8192
+
+[models]
+store_dir = "torrentai-data/models"
+auto_download = false
+
+[[models.seed_models]]
+name = "qwen3-4b-uncensored-q4km"
+repo = "mradermacher/Qwen3-4B-Uncensored-GGUF"
+filename = "Qwen3-4B-Uncensored.Q4_K_M.gguf"
+bytes = 2497281152
+sha256 = "068a85dc9ccd9c66e4aca6b07d600e136ae859be7311bec6c09e48d68f4e0975"
+role = "parser"
+
+[parser]
+backend = "llama"
+llama_cli = "llama-cli"
+model_path = "torrentai-data/models/Qwen3-4B-Uncensored.Q4_K_M.gguf"
+n_ctx = 4096
+threads = 4
+
+[mcp]
+http_bind = "127.0.0.1"
+http_port = 7430
+bearer_token = ""
+
+[placeholders]
+debt_ahead_ratio = 1.15
+debt_behind_ratio = 0.85
+debt_restricted_ratio = 0.5
+debt_local_only_ratio = 0.25
+debt_grace_flops = 1000000000000.0
+directory_refresh_secs = 30
+noise_inside_quic = false
+chunk_memory_tier_gib = 4
+backpressure_queue_threshold = 32
+usage_tick_ms = 250
+result_hold_secs = 45
+lease_secs = 20
+freivalds_alpha_fp32 = 0.0001
+spot_check_alpha = 0.0001
+established_audit_rate = 0.05
+
+[trust]
+mutual_tailnet_trust = false
+trusted_names = []
+trusted_keys = []
