@@ -75,7 +75,10 @@ pub fn check_frame(frame: &Frame) -> Result<(), AllowlistError> {
         | FrameType::CacheMiss
         | FrameType::CacheDigest
         | FrameType::ModelPieceRequest
-        | FrameType::ModelPiece => Ok(()),
+        | FrameType::ModelPiece
+        | FrameType::Announce
+        | FrameType::AnnouncePull
+        | FrameType::AnnounceList => Ok(()),
         other => Err(AllowlistError::Rejected(other)),
     }
 }
@@ -105,5 +108,14 @@ mod tests {
     fn unknown_opcode_rejected() {
         assert!(check_work_opcode(99).is_err());
         assert!(check_work_opcode(OPCODE_GEMM).is_ok());
+    }
+
+    #[test]
+    fn discovery_types_are_allowed_and_retired_types_stay_retired() {
+        assert!(check_frame(&Frame::new(FrameType::Announce, vec![])).is_ok());
+        assert!(check_frame(&Frame::new(FrameType::AnnouncePull, vec![])).is_ok());
+        assert!(check_frame(&Frame::new(FrameType::AnnounceList, vec![])).is_ok());
+        assert!(check_frame(&Frame::new(FrameType::ShardManifestRetired, vec![])).is_err());
+        assert!(check_frame(&Frame::new(FrameType::CreditReceiptRetired, vec![])).is_err());
     }
 }

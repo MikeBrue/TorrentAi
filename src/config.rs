@@ -50,6 +50,20 @@ pub struct NetworkConfig {
     /// When true, untrusted peers are reached through `relay_addr`. Trusted peers may connect directly.
     pub relay_enabled: bool,
     pub relay_addr: String,
+    /// Bootstrap meeting points shipped with a new install. A node connects outbound to one entry.
+    #[serde(default)]
+    pub bootstrap: Vec<BootstrapEntry>,
+    /// Other coordinators or relays that exchange signed announcements with this meeting point.
+    #[serde(default)]
+    pub meeting_peers: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BootstrapEntry {
+    /// `coordinator` or `relay`.
+    pub kind: String,
+    /// host:port of the meeting point. Placeholder hosts only in shipped configs.
+    pub addr: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -123,6 +137,9 @@ pub struct PlaceholderConfig {
     pub debt_grace_flops: f64,
     /// PLACEHOLDER: directory refresh interval in seconds.
     pub directory_refresh_secs: u64,
+    /// PLACEHOLDER: how often relays and coordinators exchange signed announcements, in seconds.
+    #[serde(default = "default_announce_exchange_secs")]
+    pub announce_exchange_secs: u64,
     /// PLACEHOLDER: whether Noise runs inside QUIC. This build keeps the value false: QUIC uses TLS 1.3, and Noise stays on the TCP relay.
     pub noise_inside_quic: bool,
     /// PLACEHOLDER: fused-chunk memory tier in GiB (spec listed 4 / 8 / 16).
@@ -174,6 +191,7 @@ impl Default for PlaceholderConfig {
             debt_local_only_ratio: 0.25,
             debt_grace_flops: 1.0e12,
             directory_refresh_secs: 30,
+            announce_exchange_secs: default_announce_exchange_secs(),
             noise_inside_quic: false,
             chunk_memory_tier_gib: 4,
             backpressure_queue_threshold: 32,
@@ -203,7 +221,10 @@ impl Config {
     }
 
     pub fn loopback(data_dir: PathBuf) -> Self {
-        Self::for_machine("loopback", "both", data_dir, "127.0.0.1", 0, 4096, true, false)
+        let mut cfg = Self::for_machine("loopback", "both", data_dir, "127.0.0.1", 0, 4096, true, false);
+        // Local loopback talks to the configured coordinator. Tests set bootstrap when they need it.
+        cfg.network.bootstrap.clear();
+        cfg
     }
 
     pub fn for_machine(
@@ -236,6 +257,8 @@ impl Config {
                 peers: vec![],
                 relay_enabled: false,
                 relay_addr: String::new(),
+                bootstrap: crate::discovery::shipped_bootstrap(),
+                meeting_peers: vec![],
             },
             resources: ResourceConfig {
                 reserved_vram_mb,
@@ -275,6 +298,10 @@ impl Config {
             },
         }
     }
+}
+
+fn default_announce_exchange_secs() -> u64 {
+    30
 }
 
 pub fn default_pins(include_seed_14b: bool) -> Vec<PinnedModel> {

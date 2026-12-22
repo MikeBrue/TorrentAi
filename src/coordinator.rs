@@ -1,6 +1,7 @@
 //! Coordinator / registry: discovery and registration only. No tensor data, no debt ledger.
 
 use crate::allowlist::check_frame;
+use crate::discovery::{self, LiveSet};
 use crate::frame::{Frame, FrameType};
 use crate::identity::Identity;
 use crate::messages::{json_decode, json_payload, CapabilityDescriptor};
@@ -12,9 +13,27 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
-#[derive(Default)]
 pub struct Registry {
     pub nodes: HashMap<String, CapabilityDescriptor>,
+    pub live: Arc<Mutex<LiveSet>>,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self {
+            nodes: HashMap::new(),
+            live: Arc::new(Mutex::new(LiveSet::default())),
+        }
+    }
+}
+
+impl Registry {
+    pub fn with_live_timeout_ms(timeout_ms: u64) -> Self {
+        Self {
+            nodes: HashMap::new(),
+            live: Arc::new(Mutex::new(LiveSet::with_timeout_ms(timeout_ms))),
+        }
+    }
 }
 
 pub async fn serve(bind: String, port: u16, identity: Identity, registry: Arc<Mutex<Registry>>) -> Result<()> {
@@ -68,6 +87,12 @@ async fn handle(stream: tokio::net::TcpStream, identity: Identity, registry: Arc
                 session
                     .send_frame(&Frame::new(FrameType::CacheDigest, payload))
                     .await?;
+            }
+            FrameType::Announce | FrameType::AnnouncePull => {
+                let live = registry.lock().await.live.clone();
+                if let Some(reply) = discovery::handle_frame(&frame, &live).await? {
+                    session.send_frame(&reply).await?;
+                }
             }
             _ => {
                 warn!("coordinator does not accept {:?}", frame.frame_type);

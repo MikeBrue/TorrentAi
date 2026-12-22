@@ -6,6 +6,7 @@ use crate::catalog;
 use crate::config::Config;
 use crate::coordinator;
 use crate::debt::DebtCounter;
+use crate::discovery;
 use crate::frame::{Frame, FrameType};
 use crate::identity::Identity;
 use crate::idkey::WorkIdKey;
@@ -276,14 +277,39 @@ impl Requester {
     async fn discover(&self, model: &str) -> Result<Vec<CapabilityDescriptor>> {
         let host = self.cfg.network.coordinator.clone();
         let port = self.cfg.network.coordinator_port;
-        match coordinator::lookup(&host, port, &self.identity, model).await {
-            Ok(v) if !v.is_empty() => Ok(v),
-            Ok(_) => coordinator::lookup(&host, port, &self.identity, "").await,
+        let mut found = match coordinator::lookup(&host, port, &self.identity, model).await {
+            Ok(v) if !v.is_empty() => v,
+            Ok(_) => coordinator::lookup(&host, port, &self.identity, "")
+                .await
+                .unwrap_or_default(),
             Err(e) => {
                 warn!("coordinator lookup failed: {e:#}");
-                Ok(vec![])
+                vec![]
+            }
+        };
+        if found.is_empty() {
+            match discovery::pull_from_bootstrap(&self.cfg, &self.identity, &[]).await {
+                Ok(anns) => {
+                    for ann in anns {
+                        if discovery::verify_announcement(&ann).is_err() {
+                            continue;
+                        }
+                        let desc = discovery::descriptor_from_announcement(&ann);
+                        if model.is_empty()
+                            || desc.stored_models.iter().any(|m| {
+                                m.model_id_hex == model || m.name == model
+                            })
+                        {
+                            found.push(desc);
+                        }
+                    }
+                }
+                Err(e) => {
+                    warn!("discovery pull failed, local jobs continue: {e:#}");
+                }
             }
         }
+        Ok(found)
     }
 
     async fn dispatch_chunk(
@@ -429,17 +455,29 @@ impl Requester {
         attempt: u16,
     ) -> Result<WorkResult> {
         let want = parse_key(&seed.ed25519_public)?;
-        let host = if seed.listen_host.is_empty() {
-            "127.0.0.1".to_string()
+        let mut cfg = self.cfg.clone();
+        if (cfg.network.relay_addr.is_empty() || !cfg.network.relay_enabled)
+            && !seed.relay_route.is_empty()
+        {
+            cfg.network.relay_enabled = true;
+            cfg.network.relay_addr = seed.relay_route.clone();
+        }
+        // Discovery does not supply a home IP. A trusted peer may still use a configured peer host.
+        let (host, port) = if !seed.listen_host.is_empty() {
+            (seed.listen_host.clone(), seed.data_port)
+        } else if let Some(peer) = cfg.network.peers.iter().find(|p| {
+            !p.ed25519.is_empty() && p.ed25519.eq_ignore_ascii_case(&seed.ed25519_public)
+        }) {
+            (peer.host.clone(), peer.data_port)
         } else {
-            seed.listen_host.clone()
+            (String::new(), 0)
         };
         let mut relay = self.relay.lock().await;
         let mut link = crate::link::connect_peer(
-            &self.cfg,
+            &cfg,
             &self.identity,
             &host,
-            seed.data_port,
+            port,
             Some(want),
             &mut relay,
         )
@@ -588,7 +626,8 @@ impl Requester {
         if self.is_trusted_seed(seed) {
             return true;
         }
-        self.cfg.network.relay_enabled && !self.cfg.network.relay_addr.is_empty()
+        (self.cfg.network.relay_enabled && !self.cfg.network.relay_addr.is_empty())
+            || !seed.relay_route.is_empty()
     }
 
     pub async fn status(&self, job_id: &str) -> Option<JobRecord> {
@@ -612,6 +651,8 @@ pub async fn heartbeat_loop(
     identity: Identity,
     state: Arc<Mutex<crate::seed::SeedState>>,
 ) {
+    let mut sequence = 1u64;
+    let mut seen: Vec<String> = Vec::new();
     loop {
         let cap = {
             let mut s = state.lock().await;
@@ -643,9 +684,31 @@ pub async fn heartbeat_loop(
                 let _ = session.recv_frame().await;
             }
         }
+        let route = discovery::relay_route_for(&cfg);
+        let ann = discovery::announcement_from_descriptor(&identity, &cap, &route, sequence);
+        sequence = sequence.saturating_add(1);
+        match discovery::announce_and_pull(&cfg, &identity, &ann, &seen).await {
+            Ok(pulled) => {
+                for other in pulled {
+                    if let Ok(checked) = discovery::forward_checked(&other) {
+                        seen.push(discovery::announcement_id(&checked));
+                        // Pass along announcements whose signatures were checked.
+                        if let Ok((_entry, mut session)) =
+                            discovery::connect_one_bootstrap(&cfg, &identity).await
+                        {
+                            let _ = discovery::send_announce(&mut session, &checked).await;
+                        }
+                    }
+                }
+                seen.push(discovery::announcement_id(&ann));
+            }
+            Err(e) => {
+                warn!("bootstrap discovery failed, local jobs continue: {e:#}");
+            }
+        }
         let refresh = cfg.placeholders.directory_refresh_secs.max(1);
         let _ = refresh;
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(discovery::HEARTBEAT_SECS)).await;
     }
 }
 
