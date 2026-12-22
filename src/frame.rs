@@ -36,6 +36,9 @@ pub enum FrameType {
     CacheDigest = 0x0F,
     ModelPieceRequest = 0x10,
     ModelPiece = 0x11,
+    Announce = 0x12,
+    AnnouncePull = 0x13,
+    AnnounceList = 0x14,
 }
 
 impl FrameType {
@@ -58,6 +61,9 @@ impl FrameType {
             0x0F => Self::CacheDigest,
             0x10 => Self::ModelPieceRequest,
             0x11 => Self::ModelPiece,
+            0x12 => Self::Announce,
+            0x13 => Self::AnnouncePull,
+            0x14 => Self::AnnounceList,
             _ => return None,
         })
     }
@@ -98,7 +104,11 @@ impl Frame {
         }
         if matches!(
             frame_type,
-            FrameType::WorkResult | FrameType::AuditProof | FrameType::CacheMiss | FrameType::ModelPiece
+            FrameType::WorkResult
+                | FrameType::AuditProof
+                | FrameType::CacheMiss
+                | FrameType::ModelPiece
+                | FrameType::AnnounceList
         ) {
             flags |= FLAG_RESPONSE;
         }

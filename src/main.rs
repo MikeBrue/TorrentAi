@@ -66,7 +66,12 @@ enum Command {
         bind: String,
         #[arg(long, default_value_t = 7440)]
         port: u16,
+        /// Other meeting point as host:port. Repeatable. Relays exchange signed announcements.
+        #[arg(long = "exchange")]
+        exchange: Vec<String>,
     },
+    /// Print this node's public key and relay route, the pair a person can give to someone else.
+    Share,
     /// Submit one job and print the verified result.
     Job {
         task: String,
@@ -215,7 +220,19 @@ async fn main() -> Result<()> {
             print_doctor();
             Ok(())
         }
-        Command::Relay { bind, port } => relay::serve(bind, port).await,
+        Command::Relay {
+            bind,
+            port,
+            exchange,
+        } => {
+            let exchange_secs = cli
+                .config
+                .as_ref()
+                .and_then(|p| Config::load(p).ok())
+                .map(|c| c.placeholders.announce_exchange_secs)
+                .unwrap_or(30);
+            relay::serve_meeting(bind, port, Identity::generate(), exchange, exchange_secs).await
+        }
         other => {
             let mut cfg = load_cfg(cli.config)?;
             resolve_runtime(&mut cfg);
@@ -265,6 +282,13 @@ async fn run_with_cfg(cfg: Config, cmd: Command) -> Result<()> {
         Command::Node => run_node(cfg, identity).await,
         Command::Coordinator => {
             let registry = Arc::new(Mutex::new(Registry::default()));
+            let live = registry.lock().await.live.clone();
+            tokio::spawn(torrentai::discovery::exchange_loop(
+                identity.clone(),
+                live,
+                cfg.network.meeting_peers.clone(),
+                cfg.placeholders.announce_exchange_secs,
+            ));
             coordinator::serve(
                 cfg.network.bind.clone(),
                 cfg.network.coordinator_port,
@@ -358,21 +382,36 @@ async fn run_with_cfg(cfg: Config, cmd: Command) -> Result<()> {
             println!("{}", identity.public_hex());
             Ok(())
         }
+        Command::Share => {
+            let route = torrentai::discovery::relay_route_for(&cfg);
+            println!("{}", torrentai::discovery::share_pair(&identity, &route));
+            Ok(())
+        }
         Command::Directory => {
-            let nodes = coordinator::lookup(
+            let mut nodes = coordinator::lookup(
                 &cfg.network.coordinator,
                 cfg.network.coordinator_port,
                 &identity,
                 "",
             )
-            .await?;
+            .await
+            .unwrap_or_default();
+            if nodes.is_empty() {
+                if let Ok(anns) =
+                    torrentai::discovery::pull_from_bootstrap(&cfg, &identity, &[]).await
+                {
+                    for ann in anns {
+                        nodes.push(torrentai::discovery::descriptor_from_announcement(&ann));
+                    }
+                }
+            }
             if nodes.is_empty() {
                 println!("directory empty");
             }
             for node in nodes {
                 println!(
-                    "node {} key={} host={}",
-                    node.node_id, node.ed25519_public, node.listen_host
+                    "node {} key={} host={} relay={}",
+                    node.node_id, node.ed25519_public, node.listen_host, node.relay_route
                 );
                 println!(
                     "  gpu {} total_mb={} free_mb={} reserved_mb={} used_reserved_mb={} free_reserved_mb={}",
@@ -530,7 +569,13 @@ async fn spawn_relay_accept(
     if !cfg.network.relay_enabled || cfg.network.relay_addr.is_empty() {
         return Ok(());
     }
-    let client = RelayClient::connect(&cfg.network.relay_addr, identity.public_bytes()).await?;
+    let client = match RelayClient::connect(&cfg.network.relay_addr, identity.public_bytes()).await {
+        Ok(client) => client,
+        Err(e) => {
+            tracing::warn!("relay unreachable, local jobs continue: {e:#}");
+            return Ok(());
+        }
+    };
     tokio::spawn(async move {
         while let Some(stream) = client.accept().await {
             let identity = identity.clone();
@@ -555,6 +600,13 @@ async fn run_node(cfg: Config, identity: Identity) -> Result<()> {
         || cfg.node.hostname == "127.0.0.1";
     if hosts_control {
         let registry = Arc::new(Mutex::new(Registry::default()));
+        let live = registry.lock().await.live.clone();
+        tokio::spawn(torrentai::discovery::exchange_loop(
+            identity.clone(),
+            live,
+            cfg.network.meeting_peers.clone(),
+            cfg.placeholders.announce_exchange_secs,
+        ));
         let id = identity.clone();
         let bind = cfg.network.bind.clone();
         let port = cfg.network.coordinator_port;
@@ -606,6 +658,7 @@ fn print_doctor() {
     println!("  debt ratios ahead/behind/restricted/local_only = {}/{}/{}/{}", p.debt_ahead_ratio, p.debt_behind_ratio, p.debt_restricted_ratio, p.debt_local_only_ratio);
     println!("  debt_grace_flops = {}", p.debt_grace_flops);
     println!("  directory_refresh_secs = {}", p.directory_refresh_secs);
+    println!("  announce_exchange_secs = {}", p.announce_exchange_secs);
     println!("  noise_inside_quic = {}", p.noise_inside_quic);
     println!("  chunk_memory_tier_gib = {}", p.chunk_memory_tier_gib);
     println!("  backpressure_queue_threshold = {}", p.backpressure_queue_threshold);

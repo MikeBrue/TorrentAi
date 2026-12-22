@@ -9,6 +9,7 @@ pub mod config;
 pub mod coordinator;
 pub mod debt;
 pub mod catalog;
+pub mod discovery;
 pub mod frame;
 pub mod gguf;
 pub mod gpu;

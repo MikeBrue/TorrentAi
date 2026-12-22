@@ -34,9 +34,12 @@ pub struct CapabilityDescriptor {
     pub rtt_ms_ema: u32,
     pub uplink_mbps_ema: u32,
     pub downlink_mbps_ema: u32,
+    /// Relay route learned from discovery. Empty when the existing coordinator directory supplied a listen host.
+    #[serde(default)]
+    pub relay_route: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StoredModelAd {
     pub model_id_hex: String,
     pub name: String,
