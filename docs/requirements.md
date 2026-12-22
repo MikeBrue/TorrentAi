@@ -124,10 +124,37 @@ Decision of 22 December 2026: at NodeMon setup the user chooses the open-weight 
 
 TBD: directory refresh interval. The placeholder default is 30 seconds.
 
+## Discovery and spread
+
+Decision of 22 December 2026: the network needs a way to find other seeds and to spread. Discovery is part of the requirements and the protocol.
+
+- A new install starts from a small bootstrap list of relay and coordinator addresses shipped with the program. The shipped list uses generic placeholder hosts `coord.example:7422` and `relay.example:7440`.
+- A node connects outbound to one bootstrap entry. It does not need an inbound port. Discovery does not teach a node another node's home IP.
+- The node announces itself with its Ed25519 public key, the models it stores, and its reservation. The announcement is signed by that key.
+- The meeting point, a coordinator or a relay, keeps the live set and drops a node when its heartbeats stop.
+- A node periodically asks for announcements it has not seen, and may pass along announcements whose signatures it has checked.
+- Relays and coordinators exchange those signed announcements with each other, so a node that joined through one relay becomes visible to nodes that joined through another.
+- A shared seed is its public key plus a relay route, not a home IP. A person can give that pair to someone else, and the new node learns the rest from announcements after it connects.
+- Untrusted traffic stays on the single relay hop. Two seeds marked trusted may try direct QUIC and fall back to the relay.
+- Discovery does not carry tensor payloads. NodeMon still never schedules work.
+- If every bootstrap entry is unreachable, the node keeps running locally and retries. It does not fail the local job path.
+- Nodes that already have a coordinator configured still use the existing coordinator lookup.
+
+Cadence used by this build:
+
+- A node announces and pulls on the existing 5 second heartbeat.
+- A meeting point drops a node after the existing 15 second NodeMon heartbeat timeout.
+- How often relays and coordinators exchange announcements remains TBD. The placeholder `announce_exchange_secs` is 30 seconds. The unused directory refresh placeholder stays 30 seconds and is not the exchange interval.
+
 ## Protocol
 
 - Magic `TAI1` (`0x54414931`), version 1, 32-byte big-endian header, payload, CRC32C.
-- Message types `0x01` through `0x11`. Retired types, including inline weights and credit receipts, are rejected.
+- Message types `0x01` through `0x14`. Retired types `0x02` and `0x08`, including inline weights and credit receipts, are rejected.
+- Discovery message types, added 22 December 2026:
+  - `0x12` `ANNOUNCE`. Direction: node to meeting point, meeting point to meeting point, or node passing along a checked announcement. Payload JSON fields: `ed25519_public`, `relay_route`, `stored_models`, `reserved_vram_mb`, `reserved_ram_mb`, `used_reserved_vram_mb`, `free_reserved_vram_mb`, `sequence`, `timestamp_ms`, `signature_hex`. The signature covers those fields except `signature_hex`. The payload does not include a home IP, `listen_host`, hostname, or data port.
+  - `0x13` `ANNOUNCE_PULL`. Direction: node to meeting point, or meeting point to meeting point. Payload JSON field: `seen`, a list of announcement ids already held, each `ed25519_public:sequence`. An empty list asks for the live set.
+  - `0x14` `ANNOUNCE_LIST`. Direction: meeting point to node, or meeting point to meeting point. Payload JSON field: `announcements`, a list of signed `ANNOUNCE` payloads. A bad signature is rejected and is not listed or forwarded.
+- Discovery frames use the same 32-byte header, payload, and CRC32C as every other TAI1 frame.
 - `WORK_UNIT` carries the model ID, layer range, and input. It does not carry weights.
 - A seed that does not store the named model returns `CACHE_MISS`.
 - `MODEL_PIECE_REQUEST` and `MODEL_PIECE` move stored-model pieces.
@@ -202,6 +229,7 @@ The following remain TBD:
 
 - Debt-level thresholds.
 - Directory refresh interval.
+- How often relays and coordinators exchange signed announcements.
 - Whether Noise runs inside QUIC.
 - Fused-chunk memory tier, and the backpressure queue threshold.
 - Controls that prove two boxes have different owners, for the same-owner debt rule.

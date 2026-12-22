@@ -155,6 +155,8 @@ torrentai --config torrentai.toml directory
 
 A running node reloads the catalog on its heartbeat, re-detects the GPU, and advertises verified models plus the GPU reservation to the coordinator and NodeMon. `directory` prints the detected GPU, total VRAM, free VRAM, reserved VRAM, used reserved VRAM, free reserved VRAM, and the stored models other nodes have advertised.
 
+A new install starts from the shipped bootstrap list: `coord.example:7422` and `relay.example:7440`. The node connects outbound to one of those meeting points, announces its Ed25519 public key, stored models, and reservation, and pulls announcements it has not seen. The announcement is signed. It does not include a home IP. `torrentai share` prints the public key and relay route a person can give to someone else. If every bootstrap entry is unreachable, local jobs still run and the node retries.
+
 `models verify` and `models inspect-gguf` check a file or a stored manifest. `models install-fixture` writes `tiny-open-v1`.
 
 ## Jobs
@@ -188,7 +190,8 @@ The smoke test uses the fixture model and the explicit heuristic parser. It star
 
 Implemented:
 
-- TAI1 framing, message types `0x01` through `0x11`, allowlist, and work idkey
+- TAI1 framing, message types `0x01` through `0x14`, allowlist, and work idkey
+- Signed discovery announcements, bootstrap connect, live-set expiry, pull of unseen announcements, and relay or coordinator exchange
 - Noise_XX over TCP on the relay path, with the Ed25519 identity bound to the Noise static key
 - QUIC over UDP with TLS 1.3 for a trusted direct path, falling back to the relay
 - NodeMon GPU detection, VRAM reservation from free memory, and GPU matmuls when that reservation is usable
@@ -221,6 +224,7 @@ Placeholder defaults, because the spec left these undecided:
 | `debt_local_only_ratio` | 0.25 | TBD cut from restricted to local-only |
 | `debt_grace_flops` | 1e12 | Placeholder received-FLOP floor before local-only can apply |
 | `directory_refresh_secs` | 30 | TBD directory refresh interval |
+| `announce_exchange_secs` | 30 | TBD interval for relay and coordinator announcement exchange |
 | `noise_inside_quic` | false | TBD. This build keeps Noise on the TCP relay and uses TLS 1.3 on QUIC |
 | `chunk_memory_tier_gib` | 4 | TBD fused-chunk memory tier |
 | `backpressure_queue_threshold` | 32 | TBD queue depth for backpressure |

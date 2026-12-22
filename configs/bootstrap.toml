@@ -1,0 +1,10 @@
+# Shipped bootstrap list. Replace the placeholder hosts before running a public meeting point.
+# A new install connects outbound to one of these entries.
+
+[[bootstrap]]
+kind = "coordinator"
+addr = "coord.example:7422"
+
+[[bootstrap]]
+kind = "relay"
+addr = "relay.example:7440"

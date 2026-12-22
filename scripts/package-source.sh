@@ -16,6 +16,9 @@ tar -C "$ROOT" \
   --exclude='./.torrentai' \
   --exclude='./models' \
   --exclude='./torrentai-data' \
+  --exclude='identity.key' \
+  --exclude='*.key' \
+  --exclude='torrentai.toml' \
   --exclude='*.log' \
   -cf - . | tar -C "$STAGE/torrentai" -xf -
 tar -C "$STAGE" -czf "$OUT" torrentai
